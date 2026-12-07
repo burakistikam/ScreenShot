@@ -1,0 +1,15 @@
+{
+  "sourceRepository": "https://github.com/dotnet/dotnet",
+  "desktopRuntimeRevisions": {
+    "10.0.14": "0427b9abbead3fa64c6655eb4290c537397131fa",
+    "10.0.15": "8e0f8ed2312954727f8919d7d1c2f78b483b4ee7"
+  },
+  "sha256": {
+    "WPF-THIRD-PARTY-NOTICES.txt": "d23dba2fee20c6b59d8f7088ee9ed372459c952a319b7ca90f3eec370cc76eb9",
+    "WinForms-THIRD-PARTY-NOTICES.txt": "5a412b38efae0b162dc0893b319023f4cd14a8985a0f9f9ae01ac052b37a36eb"
+  },
+  "sourcePaths": {
+    "WPF-THIRD-PARTY-NOTICES.txt": "src/wpf/THIRD-PARTY-NOTICES.TXT",
+    "WinForms-THIRD-PARTY-NOTICES.txt": "src/winforms/THIRD-PARTY-NOTICES.TXT"
+  }
+}

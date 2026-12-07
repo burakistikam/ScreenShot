@@ -89,16 +89,90 @@ internal static class Program
             } finally { Directory.Delete(folder,true); }
         });
         Check("PDF handoff uses the Windows open verb and a readable temporary document",()=> {
+            var tempRoot = Directory.CreateTempSubdirectory("ScreenShot-pdf-tests-");
             string? path = null;
             try {
+                string folder = Directory.CreateDirectory(Path.Combine(tempRoot.FullName, "ScreenShot", "PdfPreviews")).FullName;
+                string expired = WritePreviewFixture(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf", DateTime.UtcNow.AddHours(-25));
                 PdfLauncher.Open(source, start => {
                     path = start.FileName;
                     True(start.UseShellExecute && start.Verb == "open", "Windows PDF association was bypassed");
                     True(Path.GetExtension(path) == ".pdf", "Wrong document extension");
+                    Equal(folder, Path.GetDirectoryName(path));
+                    True(!File.Exists(expired), "An expired preview survived the next PDF open");
                     True(File.ReadAllText(path).StartsWith("%PDF-1.4"), "Invalid PDF handoff");
-                });
+                }, tempRoot.FullName);
                 True(path != null && File.Exists(path), "PDF removed before the viewer could read it");
-            } finally { if (path != null) File.Delete(path); }
+            } finally { tempRoot.Delete(recursive: true); }
+        });
+        Check("PDF cleanup removes only expired owned previews that are not open", () => {
+            var tempRoot = Directory.CreateTempSubdirectory("ScreenShot-pdf-tests-");
+            try {
+                string folder = Path.Combine(tempRoot.FullName, "ScreenShot", "PdfPreviews");
+                PdfLauncher.Cleanup(tempRoot.FullName);
+                True(!Directory.Exists(folder), "Cleanup created a folder for previews that did not exist");
+
+                Directory.CreateDirectory(folder);
+                DateTime old = DateTime.UtcNow.AddHours(-25);
+                string expired = WritePreviewFixture(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf", old);
+                string fresh = WritePreviewFixture(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf", DateTime.UtcNow.AddHours(-23));
+                string locked = WritePreviewFixture(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf", old);
+                string unrelated = WritePreviewFixture(folder, "ScreenShot-report.pdf", old);
+                string nonPdf = WritePreviewFixture(folder, $"ScreenShot-{Guid.NewGuid():N}.txt", old);
+                string nestedFolder = Directory.CreateDirectory(Path.Combine(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf")).FullName;
+                string nested = WritePreviewFixture(nestedFolder, $"ScreenShot-{Guid.NewGuid():N}.pdf", old);
+                string outside = WritePreviewFixture(tempRoot.FullName, $"ScreenShot-{Guid.NewGuid():N}.pdf", old);
+                using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    PdfLauncher.Cleanup(tempRoot.FullName);
+                    True(File.Exists(locked), "Cleanup removed a PDF still open for reading");
+                }
+                True(!File.Exists(expired), "Expired preview was not removed");
+                foreach (string preserved in new[] { fresh, unrelated, nonPdf, nested, outside })
+                    True(File.Exists(preserved), $"Cleanup removed a file outside its retention scope: {preserved}");
+
+                PdfLauncher.Cleanup(tempRoot.FullName);
+                True(!File.Exists(locked), "Expired preview was not removed on retry after close");
+            } finally { tempRoot.Delete(recursive: true); }
+        });
+        Check("PDF cleanup skips linked files and directories", () => {
+            var tempRoot = Directory.CreateTempSubdirectory("ScreenShot-pdf-tests-");
+            try {
+                string folder = Directory.CreateDirectory(Path.Combine(tempRoot.FullName, "ScreenShot", "PdfPreviews")).FullName;
+                string outsideFolder = Directory.CreateDirectory(Path.Combine(tempRoot.FullName, "outside")).FullName;
+                DateTime old = DateTime.UtcNow.AddHours(-25);
+                string destination = WritePreviewFixture(outsideFolder, $"ScreenShot-{Guid.NewGuid():N}.pdf", old);
+                string link = Path.Combine(folder, $"ScreenShot-{Guid.NewGuid():N}.pdf");
+                try { File.CreateSymbolicLink(link, destination); }
+                catch (IOException ex) when (ex.HResult == unchecked((int)0x80070522)) {
+                    throw new SkipTestException("Symbolic links require Windows Developer Mode or elevated privileges");
+                }
+
+                File.SetLastWriteTimeUtc(link, old);
+                PdfLauncher.Cleanup(tempRoot.FullName);
+                True(File.Exists(link) && File.Exists(destination), "Cleanup removed a symbolic link or its target");
+                File.Delete(link);
+                Directory.Delete(folder);
+                Directory.CreateSymbolicLink(folder, outsideFolder);
+                PdfLauncher.Cleanup(tempRoot.FullName);
+                True(File.Exists(destination), "Cleanup followed the linked preview directory");
+                Directory.Delete(folder);
+            } finally { tempRoot.Delete(recursive: true); }
+        });
+        Check("PDF handoff removes the new preview when opening the viewer fails", () => {
+            var tempRoot = Directory.CreateTempSubdirectory("ScreenShot-pdf-tests-");
+            try {
+                string? path = null;
+                var failure = new InvalidOperationException("Simulated viewer launch failure");
+                try {
+                    PdfLauncher.Open(source, start => {
+                        path = start.FileName;
+                        throw failure;
+                    }, tempRoot.FullName);
+                    throw new Exception("Viewer launch failure was swallowed");
+                } catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure)) { }
+                True(path != null && !File.Exists(path), "Failed launch left a PDF behind");
+            } finally { tempRoot.Delete(recursive: true); }
         });
         if(Array.IndexOf(args,"--pdf-preview")>=0) {
             Directory.CreateDirectory("artifacts/pdf-tests");
@@ -174,10 +248,23 @@ internal static class Program
         }
         return failures==0?0:1;
     }
+    private static string WritePreviewFixture(string folder, string name, DateTime lastWriteTimeUtc)
+    {
+        string path = Path.Combine(folder, name);
+        File.WriteAllText(path, "PDF preview fixture");
+        File.SetLastWriteTimeUtc(path, lastWriteTimeUtc);
+        return path;
+    }
     private static void Render(FrameworkElement root,int width,int height,string path){root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(root);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using var output=File.Create(path);encoder.Save(output);}
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out WindowRect rect);
     [StructLayout(LayoutKind.Sequential)] private struct WindowRect {public int Left,Top,Right,Bottom;}
-    private static void Check(string name,Action test){try{test();Console.WriteLine("PASS "+name);}catch(Exception ex){failures++;Console.WriteLine("FAIL "+name+": "+ex.Message);}}
+    private sealed class SkipTestException(string reason) : Exception(reason) { }
+    private static void Check(string name, Action test)
+    {
+        try { test(); Console.WriteLine("PASS " + name); }
+        catch (SkipTestException ex) { Console.WriteLine($"SKIP {name}: {ex.Message}"); }
+        catch (Exception ex) { failures++; Console.WriteLine($"FAIL {name}: {ex.Message}"); }
+    }
     private static void Equal<T>(T expected,T actual){if(!Equals(expected,actual))throw new Exception($"Expected {expected}, got {actual}");}
     private static void True(bool condition,string message){if(!condition)throw new Exception(message);}
 }

@@ -37,6 +37,12 @@ Name: "startup"; Description: "Start ScreenShot in the background when I sign in
 Source: "..\artifacts\win-x64\ScreenShot.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\artifacts\win-x64\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\artifacts\win-x64\docs\images\*.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\Microsoft.NET-Library-LICENSE.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\Microsoft.NETCore.App-LICENSE.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\Microsoft.NETCore.App-THIRD-PARTY-NOTICES.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\Microsoft.WindowsDesktop.App-LICENSE.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\WPF-THIRD-PARTY-NOTICES.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\licenses\dotnet\WinForms-THIRD-PARTY-NOTICES.txt"; DestDir: "{app}\licenses\dotnet"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\ScreenShot"; Filename: "{app}\ScreenShot.exe"; WorkingDir: "{app}"

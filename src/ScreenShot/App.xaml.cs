@@ -29,6 +29,7 @@ public partial class App : Application
         activation=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\ScreenShot.Activate.v1");
         instance = new Mutex(true, "Local\\ScreenShot.Desktop.v1", out bool first);
         if (!first) { if (!background) activation.Set(); Shutdown(); return; }
+        PdfLauncher.Cleanup();
         activationWait=ThreadPool.RegisterWaitForSingleObject(activation,(_,_)=>Dispatcher.BeginInvoke(ShowDashboard),null,Timeout.Infinite,false);
         Preferences = Settings.Load();
         shortcut = new GlobalShortcut();
