@@ -25,7 +25,7 @@ function Copy-RuntimeNotices($runtimePacks, $dotnetRoot, $publishDirectory) {
     }
 
     $libraryLicense = Join-Path $dotnetRoot 'LICENSE.txt'
-    if ((Get-Content -LiteralPath $libraryLicense -TotalCount 2) -notmatch '^MICROSOFT \.NET LIBRARY\s*$' -notcontains $false) {
+    if (-not ((Get-Content -LiteralPath $libraryLicense -TotalCount 2) -match '^MICROSOFT \.NET LIBRARY\s*$')) {
         throw "The .NET distribution's Microsoft .NET Library License was not found at $libraryLicense."
     }
     $noticeFiles = [ordered]@{
@@ -40,6 +40,11 @@ function Copy-RuntimeNotices($runtimePacks, $dotnetRoot, $publishDirectory) {
             throw "The vendored .NET notice has changed: $path"
         }
         $noticeFiles.Add($fileName, $path)
+    }
+    foreach ($path in $noticeFiles.Values) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required .NET notice is missing: $path"
+        }
     }
     $destination = Join-Path $publishDirectory 'licenses/dotnet'
     New-Item -ItemType Directory -Force $destination | Out-Null
