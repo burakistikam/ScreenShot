@@ -2,11 +2,11 @@
 
 A small, local-first screenshot and annotation app for Windows, inspired by Lightshot's quick capture workflow. No account, uploads, telemetry, or screenshot server.
 
-**v0.3.5 — UX preview.** Windows x64. Both the installer and portable build include .NET.
+**v0.4.3 — Windows preview.** Windows x64. Both the installer and portable build include .NET.
 
 ## Install or update
 
-Download **ScreenShot-0.3.5-Setup.exe** from [GitHub Releases](https://github.com/burakistikam/ScreenShot/releases/tag/v0.3.5) and run it. Setup installs for your Windows account without administrator rights. Desktop shortcut and background startup at Windows sign-in are selectable during installation. Start Menu access is always added.
+Download **ScreenShot-0.4.3-Setup.exe** from [GitHub Releases](https://github.com/burakistikam/ScreenShot/releases/tag/v0.4.3) and run it. Setup installs for your Windows account without administrator rights. Desktop shortcut and background startup at Windows sign-in are selectable during installation. Start Menu access is always added.
 
 To update, exit ScreenShot from its tray menu, then run the newer Setup.exe. Setup reuses the existing installation folder and keeps your shortcut/settings. It asks you to close ScreenShot if it is still running, so an unfinished capture is not forcibly discarded. Updates are downloaded manually; there is no automatic update checker.
 
@@ -20,8 +20,8 @@ The app and installer are unsigned, so Windows may show an unknown-publisher war
 
 1. Start ScreenShot. Press **Print Screen** or click **Capture screenshot**.
 2. Drag over the area to capture. Resize its edges/corners as needed.
-3. Use **Arrow**, **Pen**, **Line**, **Box**, **Highlight**, or **Text**.
-4. **Ctrl+C** copies the annotated image; **Ctrl+S** saves PNG, JPEG or PDF. **Esc** cancels.
+3. Use **Arrow**, **Pen**, **Line**, **Box**, **Highlight**, or **Text**. Click an annotation with **Eraser** (E), or hold the left mouse button and drag across several annotations. Ctrl+Z restores everything removed in one stroke.
+4. **Ctrl+C** copies the annotated image; **Ctrl+S** saves PNG, JPEG or PDF. Choose **PDF / Print** (Ctrl+P) to open the capture in your Windows default PDF app, then print from there. ScreenShot creates a temporary PDF automatically and cleans up previews older than one day the next time you use this button. **Esc** cancels.
 
 The **Move** tool selects existing annotations. Drag to move them, **Delete** to remove, or double-click text / press **F2** to edit it. Drag an empty part of the selection with Move to reposition the crop. Color and width controls apply to the selected annotation, or to future marks. Text wraps; **Enter** or **Apply** commits it, **Shift+Enter** adds a new line, and **Esc** or **Cancel** discards the edit. **Ctrl+S** applies active text before saving. **Ctrl+Z** undoes, **Ctrl+Y** or **Ctrl+Shift+Z** redoes. **Ctrl+A** selects the full virtual desktop. Reselect changes the crop without deleting annotations.
 
@@ -35,7 +35,7 @@ Install the **.NET 10 SDK** on Windows. Then:
 
 ```powershell
 ./scripts/build.ps1             # release build + core and WPF rendering tests
-./scripts/build.ps1 -Publish    # also creates artifacts/ScreenShot-0.3.5-win-x64.zip
+./scripts/build.ps1 -Publish    # also creates the versioned portable ZIP in artifacts/
 ./scripts/build.ps1 -Installer -InnoCompiler 'C:\path\to\ISCC.exe' # also builds Setup.exe with Inno Setup 6
 dotnet run --project src/ScreenShot
 ```

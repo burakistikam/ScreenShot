@@ -11,18 +11,61 @@ namespace ScreenShot;
 
 internal static class MarkRenderer
 {
-    internal static bool HitTest(Mark mark, Pt point)
+    internal static bool HitTest(Mark mark, Pt point) => HitTest(mark, Point(point), Point(point));
+
+    internal static bool HitTest(Mark mark, Point from, Point to)
     {
-        if(mark.Points.Count==0)return false;
-        if(mark.Tool==Tool.Text)return Bounds(mark).Contains(Point(point));
-        var a=Point(mark.Points[0]);var b=Point(mark.Points[^1]);var p=Point(point);
-        double tolerance=Math.Max(6,mark.Width/2+3);
-        if(mark.Tool==Tool.Highlight)return new Rect(a,b).Contains(p);
-        if(mark.Tool==Tool.Rectangle){var r=new Rect(a,b);return Near(p,r.TopLeft,r.TopRight,tolerance)||Near(p,r.TopRight,r.BottomRight,tolerance)||Near(p,r.BottomRight,r.BottomLeft,tolerance)||Near(p,r.BottomLeft,r.TopLeft,tolerance);}
-        for(int i=1;i<mark.Points.Count;i++)if(Near(p,Point(mark.Points[i-1]),Point(mark.Points[i]),tolerance))return true;
-        if(mark.Points.Count==1)return (p-a).Length<=tolerance;
-        if(mark.Tool==Tool.Arrow){var v=a-b;if(v.Length>0.01){v.Normalize();var side=new Vector(-v.Y,v.X);double length=Math.Max(12,mark.Width*4);return Near(p,b,b+v*length+side*length*0.5,tolerance)||Near(p,b,b+v*length-side*length*0.5,tolerance);}}
-        return false;
+        if (mark.Points.Count == 0) return false;
+        Point a = Point(mark.Points[0]), b = Point(mark.Points[^1]);
+        if (mark.Tool is Tool.Text or Tool.Highlight)
+            return ClipSegment(mark.Tool == Tool.Text ? Bounds(mark) : new Rect(a,b), ref from, ref to);
+
+        double tolerance = Math.Max(6, mark.Width / 2 + 3);
+        bool Touches(Point first, Point last)
+        {
+            if (Near(from, first, last, tolerance) || Near(to, first, last, tolerance)
+                || Near(first, from, to, tolerance) || Near(last, from, to, tolerance)) return true;
+            Vector sweep = to - from, stroke = last - first, offset = first - from;
+            double cross = Vector.CrossProduct(sweep, stroke);
+            if (cross == 0) return false;
+            double t = Vector.CrossProduct(offset, stroke) / cross;
+            double u = Vector.CrossProduct(offset, sweep) / cross;
+            return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+        }
+
+        if (mark.Tool == Tool.Rectangle)
+        {
+            var r = new Rect(a,b);
+            return Touches(r.TopLeft,r.TopRight) || Touches(r.TopRight,r.BottomRight)
+                || Touches(r.BottomRight,r.BottomLeft) || Touches(r.BottomLeft,r.TopLeft);
+        }
+        if (mark.Points.Count == 1) return Touches(a,a);
+        for (int i = 1; i < mark.Points.Count; i++)
+            if (Touches(Point(mark.Points[i-1]), Point(mark.Points[i]))) return true;
+        if (mark.Tool != Tool.Arrow || (a-b).Length <= 0.01) return false;
+        var v = a-b; v.Normalize();
+        var side = new Vector(-v.Y,v.X);
+        double length = Math.Max(12,mark.Width*4);
+        return Touches(b,b+v*length+side*length*0.5) || Touches(b,b+v*length-side*length*0.5);
+    }
+
+    internal static bool ClipSegment(Rect box, ref Point from, ref Point to)
+    {
+        double enter = 0, exit = 1;
+        bool ClipAxis(double origin, double delta, double low, double high)
+        {
+            if (delta == 0) return origin >= low && origin <= high;
+            double a = (low-origin)/delta, b = (high-origin)/delta;
+            enter = Math.Max(enter, Math.Min(a,b));
+            exit = Math.Min(exit, Math.Max(a,b));
+            return enter <= exit;
+        }
+        Vector direction = to-from;
+        if (box.IsEmpty || !ClipAxis(from.X,direction.X,box.Left,box.Right)
+            || !ClipAxis(from.Y,direction.Y,box.Top,box.Bottom)) return false;
+        to = from + exit * direction;
+        from += enter * direction;
+        return true;
     }
     private static bool Near(Point p,Point a,Point b,double tolerance){var v=b-a;double t=v.LengthSquared<0.001?0:Math.Clamp(Vector.Multiply(p-a,v)/v.LengthSquared,0,1);return (p-(a+v*t)).Length<=tolerance;}
     internal static Point Point(Pt p) => new(p.X, p.Y);

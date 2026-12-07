@@ -10,7 +10,7 @@ namespace ScreenShot;
 internal sealed class Dashboard : Window
 {
     private readonly App app;
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brush("#C3D1DF"), LineHeight = 20 };
+    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brush("#504A60"), LineHeight = 18 };
     private readonly Button shortcutButton = new();
     private readonly Button cancelButton = new() { Content = "Cancel", Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 0, 0) };
     private readonly TextBlock shortcutHint = new();
@@ -20,31 +20,72 @@ internal sealed class Dashboard : Window
     internal Dashboard(App app)
     {
         this.app = app;
-        Title = "ScreenShot"; Width = 480; Height = 360; MinWidth = 400; MinHeight = 320;
+        Title = "ScreenShot"; Width = 480; Height = 352; MinWidth = 365; MinHeight = 312;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Brush("#0D1520"); FontFamily = new FontFamily("Segoe UI");
-        var root = new StackPanel { Margin = new Thickness(22) };
-        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-        var version = Text("v0.3.5", 11, "#9AACBE"); version.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(version, Dock.Right); heading.Children.Add(version);
-        heading.Children.Add(Text("ScreenShot", 24, "#F1F5F9", FontWeights.SemiBold)); root.Children.Add(heading);
-        var subtitle = Text("Capture and annotate any part of your screen.", 13, "#9FB0C4"); subtitle.Margin = new Thickness(0, 0, 0, 14); root.Children.Add(subtitle);
+        Background = Brush("#F7F6FA"); FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        UseLayoutRounding = true;
+        var root = new StackPanel { Margin = new Thickness(22, 18, 22, 15) };
+        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 17) };
+        var version = typeof(Dashboard).Assembly.GetName().Version!;
+        var versionLabel = Text($"v{version.ToString(3)}", 12, "#666176");
+        versionLabel.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(versionLabel, Dock.Right); heading.Children.Add(versionLabel);
+        var logo = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10),
+            Background = Brush("#272333"), Margin = new Thickness(0, 0, 10, 0),
+            Child = Glyph("M2,8 L2,2 8,2 M16,2 L22,2 22,8 M22,16 L22,22 16,22 M8,22 L2,22 2,16 M9,12 L15,12 M12,9 L12,15", 20, "#D9CFFF") };
+        heading.Children.Add(logo);
+        heading.Children.Add(Text("ScreenShot", 24, "#262232", FontWeights.SemiBold));
+        root.Children.Add(heading);
 
-        var capture = new Button { Content = "Capture screenshot", Background = Brush("#72E0CD"), Foreground = Brush("#092B2B"), FontWeight = FontWeights.SemiBold, FontSize = 15, Padding = new Thickness(19, 13, 19, 13), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var face = new DockPanel { LastChildFill = true };
+        var selection = new Grid { Width = 54, Height = 44, Margin = new Thickness(8, 0, 0, 0) };
+        selection.Children.Add(new Border { Width = 41, Height = 30, CornerRadius = new CornerRadius(3),
+            BorderThickness = new Thickness(1), Background = Brush("#427E65E4"), BorderBrush = Brush("#C1B0FF"),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(1, 4, 0, 0) });
+        var pointer = Glyph("M2,1 L3,20 8,15 12,23 16,21 12,13 20,13 Z", 24, "#463698");
+        pointer.Fill = Brushes.White; pointer.HorizontalAlignment = HorizontalAlignment.Right;
+        pointer.VerticalAlignment = VerticalAlignment.Bottom; selection.Children.Add(pointer);
+        DockPanel.SetDock(selection, Dock.Right); face.Children.Add(selection);
+        var actionText = new StackPanel();
+        actionText.Children.Add(Text("Capture screenshot", 21, "#FFFFFF", FontWeights.SemiBold));
+        actionText.Children.Add(Text("Drag to select an area of your screen.", 13, "#F0EBFF"));
+        face.Children.Add(actionText);
+        var capture = new Button { Content = face, Background = new LinearGradientBrush(Brush("#5942BE").Color, Brush("#7257D7").Color, 12), Foreground = Brushes.White,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0),
+            Padding = new Thickness(18, 13, 18, 15) };
         capture.Click += async (_, _) => { CancelRecording(); await app.CaptureAsync(); };
-        AutomationProperties.SetHelpText(capture, "Select an area of your screen to capture and annotate."); root.Children.Add(capture);
+        AutomationProperties.SetName(capture, "Capture screenshot");
+        AutomationProperties.SetHelpText(capture, "Select an area of your screen to capture and annotate.");
+        root.Children.Add(capture);
 
-        var shortcutCard = new StackPanel { Margin = new Thickness(14, 11, 14, 11) };
-        shortcutCard.Children.Add(Text("Shortcut", 13, "#9FB0C4", FontWeights.SemiBold));
-        shortcutHint.Text = "Press a key or combination. Esc cancels."; shortcutHint.TextWrapping = TextWrapping.Wrap; shortcutHint.FontSize = 12; shortcutHint.Foreground = Brush("#9FB0C4"); shortcutHint.Margin = new Thickness(0, 6, 0, 0); shortcutHint.Visibility = Visibility.Collapsed;
-        shortcutLabel.TextWrapping = TextWrapping.Wrap; shortcutLabel.FontSize = 14; shortcutLabel.FontWeight = FontWeights.SemiBold; shortcutLabel.Foreground = Brush("#EDF3F9"); shortcutLabel.VerticalAlignment = VerticalAlignment.Center; shortcutLabel.Margin = new Thickness(0, 0, 12, 0);
         var shortcutRow = new DockPanel();
-        shortcutButton.Content = "Change"; shortcutButton.MinWidth = 78; shortcutButton.Margin = new Thickness(0); shortcutButton.Padding = new Thickness(13, 7, 13, 7); shortcutButton.Click += (_, _) => BeginRecording();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        shortcutButton.Content = "Change"; shortcutButton.Margin = new Thickness(0);
+        foreach (var button in new[] { shortcutButton, cancelButton })
+        {
+            button.Background = Brush("#F2EFF9"); button.Foreground = Brush("#473B70");
+            button.Padding = new Thickness(10, 5, 10, 5); button.MinHeight = 32;
+            buttons.Children.Add(button);
+        }
+        shortcutButton.Click += (_, _) => BeginRecording(); cancelButton.Click += (_, _) => CancelRecording(true);
         AutomationProperties.SetName(shortcutButton, "Change capture shortcut");
-        cancelButton.Click += (_, _) => CancelRecording(true); DockPanel.SetDock(shortcutButton, Dock.Right); DockPanel.SetDock(cancelButton, Dock.Right); shortcutRow.Children.Add(shortcutButton); shortcutRow.Children.Add(cancelButton); shortcutRow.Children.Add(shortcutLabel); shortcutCard.Children.Add(shortcutRow); shortcutCard.Children.Add(shortcutHint);
-        root.Children.Add(new Border { Background = Brush("#111E2B"), BorderBrush = Brush("#263747"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Child = shortcutCard });
-        status.Margin = new Thickness(0, 11, 0, 0); AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite); root.Children.Add(status);
-        var footer = Text("Closing keeps ScreenShot in the tray.", 11, "#9AACBE"); footer.Margin = new Thickness(0, 10, 0, 0); root.Children.Add(footer);
+        DockPanel.SetDock(buttons, Dock.Right); shortcutRow.Children.Add(buttons);
+        var keys = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+        keys.Children.Add(Text("Capture shortcut", 12, "#625C70"));
+        shortcutLabel.TextWrapping = TextWrapping.Wrap; shortcutLabel.FontSize = 15;
+        shortcutLabel.FontWeight = FontWeights.SemiBold; shortcutLabel.Foreground = Brush("#272333");
+        keys.Children.Add(shortcutLabel); shortcutRow.Children.Add(keys);
+        var shortcutCard = new StackPanel(); shortcutCard.Children.Add(shortcutRow);
+        shortcutHint.Text = "Press a key or combination. Esc cancels."; shortcutHint.TextWrapping = TextWrapping.Wrap;
+        shortcutHint.FontSize = 12; shortcutHint.Foreground = Brush("#655D74"); shortcutHint.Margin = new Thickness(0, 7, 0, 0);
+        shortcutHint.Visibility = Visibility.Collapsed; shortcutCard.Children.Add(shortcutHint);
+        root.Children.Add(new Border { Background = Brushes.White, BorderBrush = Brush("#DFDCE6"), BorderThickness = new Thickness(1),
+            Padding = new Thickness(15, 10, 12, 11), Margin = new Thickness(0, 10, 0, 12), CornerRadius = new CornerRadius(10), Child = shortcutCard });
+
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        root.Children.Add(status);
+        var footer = Text("Closing this window keeps ScreenShot in the tray.", 11, "#686274");
+        footer.Margin = new Thickness(0, 3, 0, 0); root.Children.Add(footer);
         Content = new ScrollViewer { Content = root, Background = Background, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         UpdateShortcutLabel();
         SetStatus(app.ShortcutStatus.Length == 0 ? "Ready to capture." : app.ShortcutStatus);
@@ -53,6 +94,13 @@ internal sealed class Dashboard : Window
         PreviewKeyDown += RecordShortcut;
     }
 
+    private static System.Windows.Shapes.Path Glyph(string geometry, double size, string color) => new()
+    {
+        Data = Geometry.Parse(geometry), Width = size, Height = size, Stretch = Stretch.Uniform,
+        Stroke = Brush(color), StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+    };
     private static TextBlock Text(string text, double size, string color, FontWeight? weight = null) => new() { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
     internal void SetStatus(string text) => status.Text = text;
     private void BeginRecording()

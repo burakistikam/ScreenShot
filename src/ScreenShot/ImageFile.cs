@@ -26,7 +26,7 @@ internal static class ImageFile
     }
 
     // A single lossless RGB image on a borderless page. No printer or runtime package required.
-    private static void WritePdf(BitmapSource image, Stream output)
+    internal static void WritePdf(BitmapSource image, Stream output)
     {
         var rgb = new FormatConvertedBitmap(image, PixelFormats.Rgb24, null, 0);
         int stride = checked(rgb.PixelWidth * 3);

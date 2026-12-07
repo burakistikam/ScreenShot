@@ -18,7 +18,7 @@ public readonly record struct Box(double X,double Y,double Width,double Height) 
   return (nearY&&Math.Abs(p.X-X)<tx,nearX&&Math.Abs(p.Y-Y)<ty,nearY&&Math.Abs(p.X-Right)<tx,nearX&&Math.Abs(p.Y-Bottom)<ty);
  }
 }
-public enum Tool { Select, Pen, Arrow, Line, Rectangle, Highlight, Text }
+public enum Tool { Select, Pen, Arrow, Line, Rectangle, Highlight, Text, Eraser }
 public record Mark(Guid Id,Tool Tool,IReadOnlyList<Pt> Points,string Color,double Width,string Text,double TextWidth=0) {
  public Mark Translate(double x,double y)=>this with { Points=Array.AsReadOnly(Points.Select(p=>new Pt(p.X+x,p.Y+y)).ToArray()) };
  public Mark Snapshot()=>this with { Points=Array.AsReadOnly(Points.ToArray()) };
@@ -31,6 +31,9 @@ public sealed class Document {
  public bool CanRedo=>index<history.Count-1;
  public void Add(Mark mark)=>Commit(Items.Append(mark));
  public void Replace(Mark mark)=>Commit(Items.Select(m=>m.Id==mark.Id?mark:m));
+ public void RemoveMany(IReadOnlySet<Guid> ids) {
+  if(ids.Count != 0) Commit(Items.Where(mark => !ids.Contains(mark.Id)));
+ }
  public void Remove(Guid id)=>Commit(Items.Where(m=>m.Id!=id));
  private void Commit(IEnumerable<Mark> items) {
   var snapshot=items.Select(m=>m.Snapshot()).ToArray();

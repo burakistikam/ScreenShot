@@ -87,7 +87,7 @@ public partial class App : Application
             CaptureTrace.Write($"Captured {frame.Bitmap.PixelWidth}x{frame.Bitmap.PixelHeight} at {frame.Left},{frame.Top}");
             overlay = new OverlayWindow(frame, Preferences);
             overlay.Completed += message => { dashboard?.SetStatus(message); };
-            overlay.Closed += (_, _) => { overlay = null; if (restoreDashboard) ShowDashboard(); };
+            overlay.Closed += (sender, _) => { overlay = null; if (restoreDashboard && sender is OverlayWindow { OpenedExternalViewer: false }) ShowDashboard(); };
             overlay.Show(); overlay.Activate();
             CaptureTrace.Write($"Overlay shown; visible={overlay.IsVisible}; active={overlay.IsActive}; size={overlay.ActualWidth}x{overlay.ActualHeight}");
         }

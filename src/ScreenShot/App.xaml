@@ -2,17 +2,17 @@
  <Application.Resources>
   <SolidColorBrush x:Key="PanelBrush" Color="#172233"/>
   <Style TargetType="Button">
-   <Setter Property="Foreground" Value="#F1F5F9"/><Setter Property="Background" Value="#253349"/>
+   <Setter Property="Foreground" Value="#F1F5F9"/><Setter Property="Background" Value="#33303E"/>
    <Setter Property="Padding" Value="14,10"/><Setter Property="Margin" Value="3"/>
    <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="36"/>
+   <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="36"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Grid>
-     <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7"/>
-     <Border x:Name="StateTint" Background="White" Opacity="0" CornerRadius="7" IsHitTestVisible="False"/>
-     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Style></ContentPresenter.Resources></ContentPresenter>
-     <Border x:Name="FocusRing" BorderBrush="#A5F3E0" BorderThickness="2" CornerRadius="9" Margin="-3" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9"/>
+     <Border x:Name="StateTint" Background="White" Opacity="0" CornerRadius="9" IsHitTestVisible="False"/>
+     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Style></ContentPresenter.Resources></ContentPresenter>
+     <Border x:Name="FocusRing" BorderBrush="#886FEF" BorderThickness="2" CornerRadius="9" Margin="-3" Visibility="Collapsed" IsHitTestVisible="False"/>
     </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="StateTint" Property="Opacity" Value="0.09"/></Trigger>
@@ -21,6 +21,28 @@
      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="SizePresets" TargetType="ListBox">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></Setter.Value></Setter>
+   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ListBoxItem">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="2"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+     <Border x:Name="Chip" MinWidth="44" MinHeight="31" Padding="5,2" CornerRadius="6" Background="#2B2B34" BorderBrush="#41404B" BorderThickness="1">
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="#383540"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Chip" Property="Background" Value="#403255"/><Setter TargetName="Chip" Property="BorderBrush" Value="#A88DF4"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="White"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style></Setter.Value></Setter>
   </Style>
   <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#E2E8F0"/></Style>
  </Application.Resources>

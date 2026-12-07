@@ -88,6 +88,18 @@ internal static class Program
                 Equal("keep",File.ReadAllText(invalid));
             } finally { Directory.Delete(folder,true); }
         });
+        Check("PDF handoff uses the Windows open verb and a readable temporary document",()=> {
+            string? path = null;
+            try {
+                PdfLauncher.Open(source, start => {
+                    path = start.FileName;
+                    True(start.UseShellExecute && start.Verb == "open", "Windows PDF association was bypassed");
+                    True(Path.GetExtension(path) == ".pdf", "Wrong document extension");
+                    True(File.ReadAllText(path).StartsWith("%PDF-1.4"), "Invalid PDF handoff");
+                });
+                True(path != null && File.Exists(path), "PDF removed before the viewer could read it");
+            } finally { if (path != null) File.Delete(path); }
+        });
         if(Array.IndexOf(args,"--pdf-preview")>=0) {
             Directory.CreateDirectory("artifacts/pdf-tests");
             var marks=new[]{new Mark(Guid.NewGuid(),Tool.Arrow,new[]{new Pt(20,25),new Pt(170,90)},"#FF0000",4,""),new Mark(Guid.NewGuid(),Tool.Text,new[]{new Pt(20,100)},"#FFFFFF",2,"PDF export",160)};
@@ -153,7 +165,12 @@ internal static class Program
             surface.Document.Add(new(Guid.NewGuid(),Tool.Text,new[]{new Pt(720,440)},"#FF4D67",3,"Right here",260));
             typeof(OverlayWindow).GetMethod("SetTool",flags)!.Invoke(overlay,new object[]{Tool.Arrow});
             typeof(OverlayWindow).GetMethod("Refresh",flags)!.Invoke(overlay,new object[]{true});
-            Render((FrameworkElement)overlay.Content,1280,800,"artifacts/previews/editor.png");overlay.Close();
+            Render((FrameworkElement)overlay.Content,1280,800,"artifacts/previews/editor.png");
+            var toolbar = (FrameworkElement)typeof(OverlayWindow).GetField("toolbar",flags)!.GetValue(overlay)!;
+            Render(toolbar,(int)Math.Ceiling(toolbar.ActualWidth),(int)Math.Ceiling(toolbar.ActualHeight),"artifacts/previews/thickness.png");
+            typeof(OverlayWindow).GetMethod("SetTool",flags)!.Invoke(overlay,new object[]{Tool.Text});
+            Render((FrameworkElement)overlay.Content,1280,800,"artifacts/previews/editor-text.png");
+            overlay.Close();
         }
         return failures==0?0:1;
     }

@@ -17,6 +17,65 @@ internal static class EditorBehaviorTests
     private const BindingFlags Private=BindingFlags.Instance|BindingFlags.NonPublic;
     internal static void Run(Action<string,Action> check,BitmapSource source)
     {
+        check("eraser removes only the top annotation and supports undo and redo",()=>{
+            var window=new OverlayWindow(new CaptureFrame(source,0,0),new Settings());
+            try {
+                var surface=Field<EditorSurface>(window,"surface");
+                surface.Area=new Box(0,0,200,140); surface.HasSelection=true;
+                var mark=new Mark(Guid.NewGuid(),Tool.Highlight,new[]{new Pt(20,20),new Pt(80,80)},"#FFFF00",3,"");
+                var top=mark with { Id=Guid.NewGuid(),Tool=Tool.Line };
+                surface.Document.Add(mark); surface.Document.Add(top);
+                Call(window,"SetTool",Tool.Eraser);
+                Require(Field<WrapPanel>(window,"styleRow").Visibility==Visibility.Collapsed,"Eraser shows drawing controls");
+                window.BeginErase(new Pt(50,50)); window.CommitErase();
+                Require(surface.Document.Items.Count==1 && surface.Document.Items[0].Id==mark.Id,"Wrong annotation erased");
+                window.BeginErase(new Pt(150,100)); window.CommitErase();
+                Call(window,"Undo",false);
+                Require(surface.Document.Items.Count==2 && surface.Document.Items[1].Id==top.Id,"Undo did not restore erasure");
+                Call(window,"Undo",true);
+                Require(surface.Document.Items.Count==1,"Redo did not remove annotation");
+            } finally {window.Close();}
+        });
+        check("eraser drag sweeps between events, cancels cleanly and undoes in one step",()=>{
+            var window=new OverlayWindow(new CaptureFrame(source,0,0),new Settings());
+            try {
+                var surface=Field<EditorSurface>(window,"surface");
+                surface.Area=new Box(10,10,150,110); surface.HasSelection=true;
+                foreach (int x in new[]{40,95,185})
+                    surface.Document.Add(new Mark(Guid.NewGuid(),Tool.Line,new[]{new Pt(x,30),new Pt(x,90)},"#FF0000",3,""));
+                window.BeginErase(new Pt(20,60)); window.ContinueErase(new Pt(195,60));
+                Require(surface.PendingErase.Count==2,"Missed crossing or erased outside crop");
+                Call(window,"CancelGesture");
+                Require(surface.PendingErase.Count==0 && surface.Document.Items.Count==3,"Cancelled stroke deleted marks");
+                window.BeginErase(new Pt(20,60)); window.ContinueErase(new Pt(195,60)); window.CommitErase();
+                Require(surface.Document.Items.Count==1,"Drag did not erase both lines");
+                surface.Document.Undo(); Require(surface.Document.Items.Count==3,"Undo split the stroke");
+                surface.Document.Redo(); Require(surface.Document.Items.Count==1,"Redo lost the stroke");
+            } finally {window.Close();}
+        });
+        check("capture cursor follows resize edges, corners, tools and captured drag",()=>{
+            var window = new OverlayWindow(new CaptureFrame(source,0,0),new Settings());
+            try {
+                var surface = Field<EditorSurface>(window,"surface");
+                Require(window.CursorAt(new Pt(70,60)) == Cursors.Cross,"Initial selection cursor");
+                surface.Area = new Box(20,20,100,80); surface.HasSelection = true;
+                foreach (var (x,y,cursor) in new[] {
+                    (20,60,Cursors.SizeWE),(120,60,Cursors.SizeWE),(70,20,Cursors.SizeNS),(70,100,Cursors.SizeNS),
+                    (20,20,Cursors.SizeNWSE),(120,100,Cursors.SizeNWSE),(120,20,Cursors.SizeNESW),(20,100,Cursors.SizeNESW),
+                    (5,5,Cursors.Arrow),(70,60,Cursors.Pen) })
+                    Require(window.CursorAt(new Pt(x,y)) == cursor,$"Cursor at {x},{y}");
+                Call(window,"SetTool",Tool.Select);
+                Require(window.CursorAt(new Pt(70,60)) == Cursors.SizeAll,"Move cursor");
+                Call(window,"SetTool",Tool.Text);
+                Require(window.CursorAt(new Pt(70,60)) == Cursors.IBeam,"Text cursor");
+                typeof(OverlayWindow).GetField("originalArea",Private)!.SetValue(window,surface.Area);
+                foreach(var name in new[]{"edgeLeft","edgeTop"})
+                    typeof(OverlayWindow).GetField(name,Private)!.SetValue(window,true);
+                typeof(OverlayWindow).GetField("gesture",Private)!.SetValue(window,"resize");
+                Require(window.CursorAt(new Pt(45,50)) == Cursors.SizeNWSE,"Lost grabbed corner");
+                Require(window.CursorAt(new Pt(140,50)) == Cursors.SizeNESW,"Crossed corner direction");
+            } finally { window.Close(); }
+        });
         check("contextual style controls expose text pixels and preserve annotation color",()=>{
             var window=new OverlayWindow(new CaptureFrame(source,0,0),new Settings());
             try {
@@ -24,15 +83,15 @@ internal static class EditorBehaviorTests
                 Call(window,"SetTool",Tool.Select);
                 Require(Field<WrapPanel>(window,"styleRow").Visibility==Visibility.Collapsed,"Move without selection shows irrelevant styles");
                 Call(window,"SetTool",Tool.Highlight);
-                Require(Field<ComboBox>(window,"widthPicker").Visibility==Visibility.Collapsed,"Highlight exposes unused width");
+                Require(Field<ListBox>(window,"widthPicker").Visibility==Visibility.Collapsed,"Highlight exposes unused width");
                 Call(window,"SetTool",Tool.Text);
-                var picker=Field<ComboBox>(window,"widthPicker");
+                var picker=Field<ListBox>(window,"widthPicker");
                 Require(Field<TextBlock>(window,"sizeLabel").Text=="Font size","Text shows stroke label");
-                Require(((TextBlock)((ComboBoxItem)picker.SelectedItem).Content).Text=="27 px","Actual font size not shown");
+                Require(((TextBlock)((ListBoxItem)picker.SelectedItem).Content).Text=="27 px","Actual font size not shown");
                 var mark=new Mark(Guid.NewGuid(),Tool.Text,new[]{new Pt(10,10)},"#38BDF8",3,"Text",100);surface.Document.Add(mark);surface.Selected=mark.Id;
                 picker.SelectedValue=5.0;
                 Require(surface.Document.Items[0].Width==5&&surface.Document.Items[0].Color=="#38BDF8","Size edit changed unrelated style");
-                Require(((TextBlock)((ComboBoxItem)picker.SelectedItem).Content).Text=="33 px","Font size label does not match renderer");
+                Require(((TextBlock)((ListBoxItem)picker.SelectedItem).Content).Text=="33 px","Font size label does not match renderer");
                 Call(window,"SetTool",Tool.Pen);
                 Require(Field<TextBlock>(window,"sizeLabel").Text=="Thickness","Pen kept text label");
                 var buttons=Field<Dictionary<Tool,SelectionButton>>(window,"toolButtons");
@@ -41,7 +100,7 @@ internal static class EditorBehaviorTests
                 Require(!buttons[Tool.Text].IsSelected,"Old tool remains selected");
                 var existing=mark with { Width=8,Color="#A78BFA" };
                 Call(window,"BeginText",existing.Points[0],existing);
-                Require(((TextBlock)((ComboBoxItem)picker.SelectedItem).Content).Text=="42 px","Direct text edit shows previous tool size");
+                Require(((TextBlock)((ListBoxItem)picker.SelectedItem).Content).Text=="42 px","Direct text edit shows previous tool size");
                 Require(Field<string>(window,"color")==existing.Color,"Direct text edit shows previous tool color");
                 Require(Field<Dictionary<string,SelectionButton>>(window,"swatches")[existing.Color].IsSelected,"Direct text edit does not update selected swatch");
                 Call(window,"CommitText",true);

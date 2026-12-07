@@ -18,15 +18,27 @@ namespace ScreenShot;
 
 internal sealed class OverlayWindow : Window
 {
+    private static readonly SolidColorBrush PanelBrush = Dashboard.Brush("#1C1C22");
+    private static readonly Brush ControlBrush = Dashboard.Brush("#2B2B34");
+    private static readonly Brush DividerBrush = Dashboard.Brush("#3A3A46");
+    private static readonly Brush TextBrush = Dashboard.Brush("#EDEAF5");
+    private static readonly Brush MutedBrush = Dashboard.Brush("#B6B1C4");
+    private static readonly Brush ActionBrush = Dashboard.Brush("#6954DB");
+    private static readonly Brush ActiveBrush = Dashboard.Brush("#372C52");
+    private static readonly Brush ActiveTextBrush = Dashboard.Brush("#E4DBFF");
+    private static readonly Brush ActiveBorderBrush = Dashboard.Brush("#8C75EF");
+
     private readonly CaptureFrame frame;
     private readonly Settings settings;
     private readonly Canvas canvas;
     private readonly EditorSurface surface;
     private readonly Border toolbar;
     private readonly TextBlock hint;
+    private readonly Border hintPanel;
+    private readonly TextBlock cropSize;
     private readonly Dictionary<Tool, SelectionButton> toolButtons = new();
     private readonly Button undoButton, redoButton;
-    private readonly ComboBox widthPicker;
+    private readonly ListBox widthPicker;
     private readonly Button colorButton;
     private readonly Dictionary<string,SelectionButton> swatches = new();
     private readonly WrapPanel styleRow;
@@ -47,6 +59,7 @@ internal sealed class OverlayWindow : Window
     private bool exporting;
     private HwndSource? hwndSource;
     internal event Action<string>? Completed;
+    internal bool OpenedExternalViewer { get; private set; }
 
     internal OverlayWindow(CaptureFrame frame, Settings settings)
     {
@@ -56,44 +69,133 @@ internal sealed class OverlayWindow : Window
         surface = new EditorSurface(frame.Bitmap);
         canvas = new Canvas { Width = frame.Bitmap.PixelWidth, Height = frame.Bitmap.PixelHeight, ClipToBounds = true };
         canvas.Children.Add(surface);
-        hint = new TextBlock { Text = "Drag to select an area  •  Esc to cancel", FontSize = 15, Foreground = Brushes.White, Background = Dashboard.Brush("#172233"), Padding = new Thickness(14, 9, 14, 9) };
-        canvas.Children.Add(hint); Canvas.SetLeft(hint, 24); Canvas.SetTop(hint, 24);
+        hint = new TextBlock { Text = "Drag to select an area  •  Esc to cancel", FontSize = 13, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
+        hintPanel = new Border
+        {
+            Child = hint, Background = PanelBrush, BorderBrush = DividerBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), IsHitTestVisible = false
+        };
+        canvas.Children.Add(hintPanel);
+        Canvas.SetLeft(hintPanel, 24);
+        Canvas.SetTop(hintPanel, 24);
+
         var rows = new StackPanel();
+        var header = new DockPanel { Margin = new Thickness(3, 0, 0, 5) };
+        var close = IconButton("Close", "", Close);
+        close.Background = Brushes.Transparent;
+        close.ToolTip = "Cancel capture (Esc)";
+        AutomationProperties.SetName(close, "Cancel capture");
+        DockPanel.SetDock(close, Dock.Right);
+        header.Children.Add(close);
+        cropSize = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        header.Children.Add(cropSize);
+        rows.Children.Add(header);
+
         var tools = new WrapPanel();
-        foreach (var (value, label, key) in new[] { (Tool.Select,"Move","V"), (Tool.Arrow,"Arrow","A"), (Tool.Pen,"Pen","P"), (Tool.Line,"Line","L"), (Tool.Rectangle,"Box","R"), (Tool.Highlight,"Highlight","H"), (Tool.Text,"Text","T") })
+        foreach (var (value, label, key) in new[]
         {
-            var button = new SelectionButton { Content=EditorIcons.Label(value.ToString(),""), Padding=new Thickness(8), MinWidth=34, MinHeight=34, Margin=new Thickness(2), ToolTip=$"{label} ({key})" };
-            AutomationProperties.SetName(button,label);
-            AutomationProperties.SetHelpText(button,value==Tool.Select?"Select a mark to move it; drag empty space to move the crop":label);
-            button.Click += (_,_) => SetTool(value);
-            toolButtons[value]=button; tools.Children.Add(button);
+            (Tool.Select, "Move", "V"), (Tool.Arrow, "Arrow", "A"), (Tool.Pen, "Pen", "P"), (Tool.Line, "Line", "L"),
+            (Tool.Rectangle, "Box", "R"), (Tool.Highlight, "Highlight", "H"), (Tool.Text, "Text", "T"), (Tool.Eraser, "Eraser", "E")
+        })
+        {
+            var button = new SelectionButton
+            {
+                Content = EditorIcons.Label(value.ToString(), ""), Padding = new Thickness(7), MinWidth = 34,
+                MinHeight = 34, Margin = new Thickness(2), ToolTip = $"{label} ({key})"
+            };
+            AutomationProperties.SetName(button, label);
+            if (value == Tool.Select)
+                AutomationProperties.SetHelpText(button, "Select a mark to move it. Drag empty space to move the crop.");
+            button.Click += (_, _) => SetTool(value);
+            toolButtons[value] = button;
+            tools.Children.Add(button);
         }
-        tools.Children.Add(new Border { Width=1, Height=22, Margin=new Thickness(7,0,7,0), Background=Dashboard.Brush("#344554") });
-        undoButton = IconButton("Undo","", () => Undo(false)); undoButton.ToolTip = "Undo (Ctrl+Z)"; tools.Children.Add(undoButton);
-        redoButton = IconButton("Redo","", () => Undo(true)); redoButton.ToolTip = "Redo (Ctrl+Y)"; tools.Children.Add(redoButton);
+        var history = new StackPanel { Orientation = Orientation.Horizontal };
+        history.Children.Add(new Border { Width = 1, Height = 20, Margin = new Thickness(7, 0, 7, 0), Background = DividerBrush });
+        undoButton = IconButton("Undo", "", () => Undo(false));
+        undoButton.ToolTip = "Undo (Ctrl+Z)";
+        history.Children.Add(undoButton);
+        redoButton = IconButton("Redo", "", () => Undo(true));
+        redoButton.ToolTip = "Redo (Ctrl+Y)";
+        history.Children.Add(redoButton);
+        tools.Children.Add(history);
         rows.Children.Add(tools);
-        styleRow=new WrapPanel { Margin=new Thickness(2,5,2,5) };
-        foreach(var (shade,name) in new[]{("#FF4D67","Red"),("#FBBF24","Yellow"),("#34D399","Green"),("#38BDF8","Blue"),("#A78BFA","Purple"),("#FFFFFF","White"),("#172233","Dark")})
+
+        styleRow = new WrapPanel { Margin = new Thickness(2, 6, 2, 2) };
+        styleRow.Children.Add(new TextBlock
         {
-            var swatch=new SelectionButton { Content="",Width=24,Height=26,MinHeight=26,Padding=new Thickness(0),Margin=new Thickness(2,4,2,4),Background=Dashboard.Brush(shade),ToolTip=name };
-            swatch.Click += (_,_) => SetColor(shade);
-            AutomationProperties.SetName(swatch,name+" color");swatches[shade]=swatch;styleRow.Children.Add(swatch);
+            Text = "Color", Foreground = MutedBrush, FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 7, 0)
+        });
+        foreach (var (shade, name) in new[]
+        {
+            ("#FF4D67", "Red"), ("#FBBF24", "Yellow"), ("#34D399", "Green"), ("#38BDF8", "Blue"),
+            ("#A78BFA", "Purple"), ("#FFFFFF", "White"), ("#172233", "Dark")
+        })
+        {
+            var swatch = new SelectionButton
+            {
+                Width = 22, Height = 22, MinHeight = 22, Padding = new Thickness(0), Margin = new Thickness(2, 4, 2, 4),
+                VerticalAlignment = VerticalAlignment.Center, Background = Dashboard.Brush(shade), ToolTip = name
+            };
+            swatch.Click += (_, _) => SetColor(shade);
+            AutomationProperties.SetName(swatch, name + " color");
+            swatches[shade] = swatch;
+            styleRow.Children.Add(swatch);
         }
-        colorButton = MakeButton("…", ChooseColor);colorButton.ToolTip="Custom color";AutomationProperties.SetName(colorButton,"Custom color");styleRow.Children.Add(colorButton);
-        sizeLabel=new TextBlock { Text="Thickness",FontSize=12,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,3,0) };styleRow.Children.Add(sizeLabel);
-        widthPicker = new ComboBox { Width=66,Margin=new Thickness(3),VerticalContentAlignment=VerticalAlignment.Center,MinHeight=30,SelectedValuePath="Tag" };
-        var pickerTextStyle=new Style(typeof(TextBlock));pickerTextStyle.Setters.Add(new Setter(TextBlock.ForegroundProperty,Dashboard.Brush("#172233")));widthPicker.Resources.Add(typeof(TextBlock),pickerTextStyle);
-        widthPicker.SelectionChanged += (_,_) => { if(!syncingStyle && widthPicker.SelectedValue is double n) { CommitText();strokeWidth=n;ApplyStyle(width:n); } };
-        styleRow.Children.Add(widthPicker);rows.Children.Add(styleRow);
-        rows.Children.Add(new Border{Height=1,Background=Dashboard.Brush("#2C3D4C"),Margin=new Thickness(2,3,2,5)});
-        var actions = new Grid();actions.ColumnDefinitions.Add(new ColumnDefinition());actions.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
-        var crop=IconButton("Crop","Reselect",Reselect);crop.HorizontalAlignment=HorizontalAlignment.Left;actions.Children.Add(crop);
-        var finish=new StackPanel { Orientation=Orientation.Horizontal };
-        var copy=IconButton("Copy","Copy",()=>_=CopyAsync());copy.ToolTip="Copy image (Ctrl+C)";copy.Background=Dashboard.Brush("#0F766E");finish.Children.Add(copy);
-        var save=IconButton("Save","Save…",Save);save.ToolTip="Save image (Ctrl+S)";finish.Children.Add(save);
-        var close=IconButton("Close","",Close);close.ToolTip="Cancel capture (Esc)";finish.Children.Add(close);
-        Grid.SetColumn(finish,1);actions.Children.Add(finish);rows.Children.Add(actions);
-        toolbar = new Border { Child=rows,Background=Dashboard.Brush("#111E2B"),BorderBrush=Dashboard.Brush("#344554"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(8),Visibility=Visibility.Collapsed };
+        colorButton = IconButton("CustomColor", "", ChooseColor);
+        colorButton.ToolTip = "Custom color";
+        colorButton.MinHeight = 30;
+        colorButton.MinWidth = 30;
+        colorButton.Padding = new Thickness(5);
+        AutomationProperties.SetName(colorButton, "Custom color");
+        styleRow.Children.Add(colorButton);
+        sizeLabel = new TextBlock
+        {
+            Text = "Thickness", Foreground = MutedBrush, FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 9, 0)
+        };
+        widthPicker = new ListBox
+        {
+            Style = (Style)FindResource("SizePresets"), SelectedValuePath = "Tag",
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        widthPicker.SelectionChanged += (_, _) =>
+        {
+            if (syncingStyle || widthPicker.SelectedValue is not double width) return;
+            CommitText();
+            strokeWidth = width;
+            ApplyStyle(width: width);
+        };
+        var sizeControls = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
+        DockPanel.SetDock(sizeLabel, Dock.Left);
+        sizeControls.Children.Add(sizeLabel);
+        sizeControls.Children.Add(widthPicker);
+        rows.Children.Add(styleRow);
+        rows.Children.Add(sizeControls);
+
+        rows.Children.Add(new Border { Height = 1, Background = DividerBrush, Margin = new Thickness(2, 7, 2, 6) });
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var crop = IconButton("Crop", "Reselect", Reselect);
+        crop.ToolTip = "Select a new capture area";
+        actions.Children.Add(crop);
+        var print = IconButton("Print", "PDF / Print", OpenPdf);
+        print.ToolTip = "Open in your default PDF app (Ctrl+P)";
+        actions.Children.Add(print);
+        var save = IconButton("Save", "Save…", Save);
+        save.ToolTip = "Save image (Ctrl+S)";
+        actions.Children.Add(save);
+        var copy = IconButton("Copy", "Copy", () => _ = CopyAsync());
+        copy.ToolTip = "Copy image (Ctrl+C)";
+        copy.Background = ActionBrush;
+        copy.Foreground = Brushes.White;
+        actions.Children.Add(copy);
+        rows.Children.Add(actions);
+        toolbar = new Border
+        {
+            Child = rows, Background = PanelBrush, BorderBrush = DividerBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Visibility = Visibility.Collapsed
+        };
         canvas.Children.Add(toolbar);
         Content = new Viewbox { Stretch = Stretch.Fill, Child = canvas };
         SourceInitialized += (_, _) =>
@@ -106,6 +208,11 @@ internal sealed class OverlayWindow : Window
         Loaded += (_, _) => { surface.Focus(); SetTool(Tool.Arrow); };
         Closed += (_, _) => { hwndSource?.RemoveHook(WindowHook); };
         surface.MouseLeftButtonDown += PointerDown;
+        surface.QueryCursor += (_, e) =>
+        {
+            e.Cursor = CursorAt(Position(e));
+            e.Handled = true;
+        };
         surface.MouseMove += PointerMove;
         surface.MouseLeftButtonUp += PointerUp;
         surface.LostMouseCapture += (_, _) => CancelGesture();
@@ -121,11 +228,25 @@ internal sealed class OverlayWindow : Window
     }
     private static Button MakeButton(string label, Action action)
     {
-        var button = new Button { Content = label, Padding = new Thickness(8), FontSize = 12, MinHeight=34, Margin=new Thickness(2), Focusable = true };
-        AutomationProperties.SetName(button,label);
-        button.Click += (_, _) => action(); return button;
+        var button = new Button
+        {
+            Content = label, Padding = new Thickness(9, 6, 9, 6), FontSize = 12,
+            MinHeight = 34, MinWidth = 34, Margin = new Thickness(2), Focusable = true,
+            Background = ControlBrush, Foreground = TextBrush
+        };
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => action();
+        return button;
     }
-    private static Button IconButton(string icon,string label,Action action){var button=MakeButton(label,action);button.Content=EditorIcons.Label(icon,label);AutomationProperties.SetName(button,label.Length>0?label:icon);button.ToolTip=label.Length>0?label:icon;return button;}
+    private static Button IconButton(string icon, string label, Action action)
+    {
+        var button = MakeButton(label, action);
+        button.Content = EditorIcons.Label(icon, label);
+        string name = label.Length > 0 ? label : icon;
+        AutomationProperties.SetName(button, name);
+        button.ToolTip = name;
+        return button;
+    }
     private Pt Position(MouseEventArgs e)
     {
         var p = e.GetPosition(surface); return new(Math.Clamp(p.X,0,surface.Width),Math.Clamp(p.Y,0,surface.Height));
@@ -134,9 +255,42 @@ internal sealed class OverlayWindow : Window
     private void SetTool(Tool value)
     {
         CommitText(); tool = value; surface.Selected = null;
-        foreach (var pair in toolButtons){pair.Value.IsSelected=pair.Key==value;pair.Value.Background = Dashboard.Brush(pair.Key == value ? "#0F766E" : "#203140");pair.Value.BorderBrush=Dashboard.Brush(pair.Key==value?"#5EEAD4":"#203140");}
-        surface.Cursor = value == Tool.Select ? Cursors.Arrow : value == Tool.Text ? Cursors.IBeam : Cursors.Cross;
+        foreach (var (buttonTool, button) in toolButtons)
+        {
+            bool active = buttonTool == value;
+            button.IsSelected = active;
+            button.Background = active ? ActiveBrush : ControlBrush;
+            button.Foreground = active ? ActiveTextBrush : TextBrush;
+            button.BorderBrush = active ? ActiveBorderBrush : Brushes.Transparent;
+        }
         Refresh();
+    }
+    private Pt lastErasePoint;
+    internal Cursor CursorAt(Pt point)
+    {
+        if (!surface.HasSelection || gesture == "select") return Cursors.Cross;
+        if (gesture is "move-area" or "move-mark") return Cursors.SizeAll;
+        if (gesture == "erase") return Cursors.Hand;
+        if (gesture == "draw") return Cursors.Pen;
+
+        var edges = surface.Area.HitEdges(point);
+        if (gesture == "resize")
+        {
+            // Follow the grabbed handle even when it crosses its opposite edge.
+            bool flipX = (edgeLeft && point.X > originalArea.Right) || (edgeRight && point.X < originalArea.X);
+            bool flipY = (edgeTop && point.Y > originalArea.Bottom) || (edgeBottom && point.Y < originalArea.Y);
+            edges = (flipX ? edgeRight : edgeLeft, flipY ? edgeBottom : edgeTop,
+                     flipX ? edgeLeft : edgeRight, flipY ? edgeTop : edgeBottom);
+        }
+        if (edges.Left || edges.Right)
+        {
+            if (edges.Top || edges.Bottom)
+                return edges.Left == edges.Top ? Cursors.SizeNWSE : Cursors.SizeNESW;
+            return Cursors.SizeWE;
+        }
+        if (edges.Top || edges.Bottom) return Cursors.SizeNS;
+        if (!surface.Area.Contains(point)) return Cursors.Arrow;
+        return tool switch { Tool.Select => Cursors.SizeAll, Tool.Text => Cursors.IBeam, Tool.Eraser => Cursors.Hand, _ => Cursors.Pen };
     }
     private void PointerDown(object sender, MouseButtonEventArgs e)
     {
@@ -152,6 +306,10 @@ internal sealed class OverlayWindow : Window
             (edgeLeft,edgeTop,edgeRight,edgeBottom)=b.HitEdges(p);
             if (edgeLeft || edgeRight || edgeTop || edgeBottom) gesture = "resize";
             else if (!b.Contains(p)) { surface.Selected = null; Refresh(); return; }
+            else if (tool == Tool.Eraser)
+            {
+                BeginErase(p);
+            }
             else if (tool == Tool.Select)
             {
                 originalMark = surface.Document.Items.Reverse().FirstOrDefault(m => MarkRenderer.HitTest(m,p));
@@ -171,12 +329,37 @@ internal sealed class OverlayWindow : Window
         if (!surface.CaptureMouse()) { CancelGesture(); return; }
         toolbar.Visibility = Visibility.Collapsed; Refresh(false); e.Handled = true;
     }
+    internal void BeginErase(Pt point)
+    {
+        gesture = "erase";
+        lastErasePoint = point;
+        surface.Selected = null;
+        var top = surface.Document.Items.LastOrDefault(mark => MarkRenderer.HitTest(mark, point));
+        if (top != null) surface.PendingErase.Add(top.Id);
+    }
+    internal void ContinueErase(Pt point)
+    {
+        if (point == lastErasePoint) return;
+        var from = MarkRenderer.Point(lastErasePoint);
+        var to = MarkRenderer.Point(point);
+        lastErasePoint = point;
+        if (!MarkRenderer.ClipSegment(MarkRenderer.Rect(surface.Area), ref from, ref to)) return;
+        foreach (var mark in surface.Document.Items)
+            if (!surface.PendingErase.Contains(mark.Id) && MarkRenderer.HitTest(mark, from, to))
+                surface.PendingErase.Add(mark.Id);
+    }
+    internal void CommitErase()
+    {
+        surface.Document.RemoveMany(surface.PendingErase);
+        surface.PendingErase.Clear();
+    }
     private void PointerMove(object sender, MouseEventArgs e)
     {
         var p = Position(e);
         if (gesture.Length == 0) return;
         switch (gesture)
         {
+            case "erase": ContinueErase(p); break;
             case "select": surface.Area = Box.FromDrag(start,p,surface.Width,surface.Height); break;
             case "resize": surface.Area = originalArea.Resize(p,edgeLeft,edgeTop,edgeRight,edgeBottom,surface.Width,surface.Height); break;
             case "move-area": surface.Area = originalArea.Move(p.X-start.X,p.Y-start.Y,surface.Width,surface.Height); break;
@@ -196,6 +379,7 @@ internal sealed class OverlayWindow : Window
     {
         if (gesture.Length == 0) return;
         PointerMove(sender,e);
+        if (gesture == "erase") CommitErase();
         if (surface.Preview != null)
         {
             if (gesture == "draw") surface.Document.Add(surface.Preview);
@@ -208,6 +392,7 @@ internal sealed class OverlayWindow : Window
     private void CancelGesture()
     {
         if(gesture.Length==0)return;
+        if(gesture=="erase")surface.PendingErase.Clear();
         if(gesture=="select")surface.HasSelection=false;
         else if(gesture is "resize" or "move-area")surface.Area=originalArea;
         gesture="";surface.Preview=null;originalMark=null;
@@ -216,45 +401,93 @@ internal sealed class OverlayWindow : Window
     }
     private void Refresh(bool layout = true)
     {
+        if (surface.IsMouseOver) Mouse.UpdateCursor();
         surface.InvalidateVisual(); undoButton.IsEnabled = surface.Document.CanUndo; redoButton.IsEnabled = surface.Document.CanRedo;
         UpdateStyleControls();
-        hint.Text = surface.HasSelection
-            ? $"{Math.Ceiling(surface.Area.Width):0} × {Math.Ceiling(surface.Area.Height):0} px   •   Ctrl+C copy   •   Ctrl+S save   •   Esc cancel"
-            : "Drag to select an area  •  Esc to cancel";
-        if (!layout) return;
-        toolbar.Visibility = surface.HasSelection && surface.Area.IsUsable ? Visibility.Visible : Visibility.Collapsed;
-        if (toolbar.Visibility != Visibility.Visible) return;
+        var dimensions = $"{Math.Ceiling(surface.Area.Width):0} × {Math.Ceiling(surface.Area.Height):0} px";
+        cropSize.Text = dimensions;
+        bool adjustingCrop = gesture is "select" or "resize" or "move-area";
+        hint.Text = adjustingCrop ? dimensions : "Drag to select an area  •  Esc to cancel";
+        hintPanel.Visibility = !surface.HasSelection || adjustingCrop ? Visibility.Visible : Visibility.Collapsed;
+        if (layout)
+            toolbar.Visibility = surface.HasSelection && surface.Area.IsUsable ? Visibility.Visible : Visibility.Collapsed;
+        bool positionToolbar = layout && toolbar.Visibility == Visibility.Visible;
+        bool positionHint = adjustingCrop;
+        if (!surface.HasSelection)
+            hintPanel.ClearValue(MaxWidthProperty);
+        if (!positionToolbar && !positionHint) return;
+
         // Keep controls on the monitor containing the selection end, not in a virtual-desktop gap.
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(frame.Left+(int)surface.Area.Right-1,frame.Top+(int)surface.Area.Bottom-1));
+        int edgeOffset = surface.Area.IsUsable ? 1 : 0;
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(
+            frame.Left + (int)surface.Area.Right - edgeOffset, frame.Top + (int)surface.Area.Bottom - edgeOffset));
         var bounds = screen.Bounds;
-        double minX=Math.Max(0,bounds.Left-frame.Left), minY=Math.Max(0,bounds.Top-frame.Top);
-        double maxX=Math.Min(surface.Width,bounds.Right-frame.Left), maxY=Math.Min(surface.Height,bounds.Bottom-frame.Top);
-        toolbar.Width=Math.Max(240,Math.Min(440,maxX-minX-24));
-        toolbar.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-        double tw=toolbar.DesiredSize.Width, th=toolbar.DesiredSize.Height;
-        double x=Math.Clamp(surface.Area.Right-tw,minX,Math.Max(minX,maxX-tw));
-        double y=surface.Area.Bottom+12;
-        if(y+th>maxY) y=surface.Area.Y-th-12;
-        y=Math.Clamp(y,minY+8,Math.Max(minY+8,maxY-th-8));
-        Canvas.SetLeft(toolbar,x); Canvas.SetTop(toolbar,y);
-        Canvas.SetLeft(hint,Math.Clamp(surface.Area.X,minX,Math.Max(minX,maxX-580)));
-        Canvas.SetTop(hint,Math.Max(minY+8,surface.Area.Y-42));
+        double minX = Math.Max(0, bounds.Left - frame.Left), minY = Math.Max(0, bounds.Top - frame.Top);
+        double maxX = Math.Min(surface.Width, bounds.Right - frame.Left), maxY = Math.Min(surface.Height, bounds.Bottom - frame.Top);
+        double maxWidth = Math.Max(0, maxX - minX - 16);
+        if (positionToolbar)
+        {
+            toolbar.Width = Math.Min(448, maxWidth);
+            toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = toolbar.DesiredSize;
+            double x = Math.Clamp(surface.Area.Right - size.Width, minX + 8, Math.Max(minX + 8, maxX - size.Width - 8));
+            double y = surface.Area.Bottom + 12;
+            if (y + size.Height > maxY - 8 && surface.Area.Y - minY > maxY - surface.Area.Bottom)
+                y = surface.Area.Y - size.Height - 12;
+            y = Math.Clamp(y, minY + 8, Math.Max(minY + 8, maxY - size.Height - 8));
+            Canvas.SetLeft(toolbar, x);
+            Canvas.SetTop(toolbar, y);
+        }
+        if (positionHint)
+        {
+            hintPanel.MaxWidth = maxWidth;
+            hintPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = hintPanel.DesiredSize;
+            Canvas.SetLeft(hintPanel, Math.Clamp(surface.Area.X, minX + 8, Math.Max(minX + 8, maxX - size.Width - 8)));
+            Canvas.SetTop(hintPanel, Math.Max(minY + 8, surface.Area.Y - size.Height - 8));
+        }
     }
+    private static double Luminance(Color color) => 0.2126 * color.ScR + 0.7152 * color.ScG + 0.0722 * color.ScB;
+
     private void BeginText(Pt point, Mark? existing)
     {
         if (existing != null) SyncStyle(existing);
         editingMark = existing ?? new Mark(Guid.NewGuid(),Tool.Text,new[] {point},color,strokeWidth,"",Math.Max(40,Math.Min(480,surface.Area.Right-point.X)));
+        var editorInk = Dashboard.Brush(editingMark.Color);
+        double inkLuminance = Luminance(editorInk.Color);
+        double panelLuminance = Luminance(PanelBrush.Color);
+        double contrastOnDark = (Math.Max(inkLuminance, panelLuminance) + 0.05) / (Math.Min(inkLuminance, panelLuminance) + 0.05);
+        double contrastOnWhite = 1.05 / (inkLuminance + 0.05);
         textEditor = new TextBox { Text = existing?.Text ?? "", FontFamily = new FontFamily("Segoe UI"), FontSize = 18+editingMark.Width*3,
-            Foreground = Dashboard.Brush(editingMark.Color), Background = Dashboard.Brush("#F8FAFC"), Padding = new Thickness(3),
+            Foreground = editorInk, CaretBrush = editorInk, Background = contrastOnDark > contrastOnWhite ? PanelBrush : Brushes.White,
+            Padding = new Thickness(4),
             Width = (editingMark.TextWidth>0?editingMark.TextWidth:480)+10, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             MaxHeight=Math.Max(50,Math.Min(260,surface.Height-70)),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-            BorderBrush = Brushes.DeepSkyBlue, BorderThickness = new Thickness(2) };
+            BorderBrush = ActiveBorderBrush, BorderThickness = new Thickness(2) };
+        AutomationProperties.SetName(textEditor, "Annotation text");
         var textRows=new StackPanel();textRows.Children.Add(textEditor);
-        var textActions=new StackPanel{Orientation=Orientation.Horizontal};textActions.Children.Add(MakeButton("Apply ↵",()=>CommitText()));textActions.Children.Add(MakeButton("Cancel",()=>CommitText(true)));
-        textRows.Children.Add(textActions);textPanel=new Border{Child=textRows,Background=Dashboard.Brush("#111E2B"),CornerRadius=new CornerRadius(6)};
+        var textActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        var apply = MakeButton("Apply ↵", () => CommitText());
+        apply.Background = ActionBrush;
+        apply.Foreground = Brushes.White;
+        AutomationProperties.SetName(apply, "Apply text");
+        textActions.Children.Add(apply);
+        textActions.Children.Add(MakeButton("Cancel", () => CommitText(true)));
+        textRows.Children.Add(textActions);
+        textRows.Children.Add(new TextBlock
+        {
+            Text = "Enter to apply  •  Shift+Enter for a new line  •  Esc to discard", Foreground = MutedBrush,
+            FontSize = 12, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(3, 4, 3, 3), MaxWidth = Math.Clamp(textEditor.Width, 128, 325)
+        });
+        textPanel = new Border
+        {
+            Child = textRows, Background = PanelBrush, BorderBrush = DividerBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(5)
+        };
         canvas.Children.Add(textPanel);PositionTextPanel();textEditor.TextChanged+=(_,_)=>PositionTextPanel();
-        UpdateStyleControls();
-        textEditor.Focus(); textEditor.SelectAll(); hint.Text = "Enter to apply  •  Shift+Enter for a new line  •  Esc to discard";
+        Refresh();
+        textEditor.Focus(); textEditor.SelectAll();
     }
     private void PositionTextPanel()
     {
@@ -295,11 +528,18 @@ internal sealed class OverlayWindow : Window
     private void SyncStyle(Mark? mark){if(mark==null)return;syncingStyle=true;try{color=mark.Color;strokeWidth=mark.Width;}finally{syncingStyle=false;}}
     private void UpdateStyleControls()
     {
-        foreach(var entry in swatches){entry.Value.IsSelected=entry.Key==color;entry.Value.BorderThickness=new Thickness(entry.Key==color?2:1);entry.Value.BorderBrush=entry.Key==color?Brushes.White:Dashboard.Brush("#526272");}
+        foreach (var (shade, swatch) in swatches)
+        {
+            bool active = shade == color;
+            swatch.IsSelected = active;
+            swatch.BorderThickness = new Thickness(active ? 2 : 1);
+            swatch.BorderBrush = active ? ActiveTextBrush : DividerBrush;
+        }
         var selected=surface.Selected is Guid id ? surface.Document.Items.FirstOrDefault(m=>m.Id==id) : null;
         var effectiveTool=editingMark?.Tool ?? selected?.Tool ?? tool;
-        styleRow.Visibility=effectiveTool==Tool.Select ? Visibility.Collapsed : Visibility.Visible;
-        bool showSize=effectiveTool!=Tool.Highlight;
+        styleRow.Visibility=effectiveTool is Tool.Select or Tool.Eraser ? Visibility.Collapsed : Visibility.Visible;
+        bool showSize=effectiveTool is not (Tool.Highlight or Tool.Eraser or Tool.Select);
+        ((FrameworkElement)widthPicker.Parent).Visibility = showSize ? Visibility.Visible : Visibility.Collapsed;
         sizeLabel.Visibility=widthPicker.Visibility=showSize ? Visibility.Visible : Visibility.Collapsed;
         bool isText=effectiveTool==Tool.Text;
         syncingStyle=true;
@@ -307,7 +547,22 @@ internal sealed class OverlayWindow : Window
             if(widthPicker.Items.Count==0 || textSizeMode!=isText) {
                 textSizeMode=isText;widthPicker.Items.Clear();
                 foreach(double width in new double[]{2,3,5,8,12})
-                    widthPicker.Items.Add(new ComboBoxItem { Content=new TextBlock { Text=$"{(isText?18+width*3:width):0.#} px",Foreground=Dashboard.Brush("#172233") },Tag=width });
+                {
+                    string label = $"{(isText ? 18 + width * 3 : width):0.#} px";
+                    var caption = new TextBlock { Text = label, FontSize = 11, Foreground = TextBrush, HorizontalAlignment = HorizontalAlignment.Center };
+                    var item = new ListBoxItem { Tag = width, ToolTip = label };
+                    if (!isText)
+                    {
+                        var sample = new StackPanel { Orientation = Orientation.Horizontal };
+                        sample.Children.Add(new Border { Width = 13, Height = width, VerticalAlignment = VerticalAlignment.Center,
+                            CornerRadius = new CornerRadius(width / 2), Background = ActiveTextBrush, Margin = new Thickness(0,0,5,0) });
+                        sample.Children.Add(caption);
+                        item.Content = sample;
+                    }
+                    else item.Content = caption;
+                    AutomationProperties.SetName(item, label);
+                    widthPicker.Items.Add(item);
+                }
             }
             sizeLabel.Text=isText ? "Font size" : "Thickness";
             widthPicker.ToolTip=isText ? "Font size in pixels" : "Stroke thickness in pixels";
@@ -328,6 +583,7 @@ internal sealed class OverlayWindow : Window
             if(e.Key==Key.Enter&&(Keyboard.FocusedElement is Button||e.OriginalSource is Button))return;
             if (e.Key == Key.Escape) { CommitText(true); e.Handled=true; }
             else if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { CommitText(); e.Handled=true; }
+            else if(e.Key==Key.P&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){OpenPdf();e.Handled=true;}
             else if(e.Key==Key.S&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){CommitText();Save();e.Handled=true;}
             return;
         }
@@ -338,6 +594,7 @@ internal sealed class OverlayWindow : Window
             switch(e.Key)
             {
                 case Key.C: _=CopyAsync(); e.Handled=true; break;
+                case Key.P: OpenPdf(); e.Handled=true; break;
                 case Key.S: Save(); e.Handled=true; break;
                 case Key.Z: Undo(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled=true; break;
                 case Key.Y: Undo(true); e.Handled=true; break;
@@ -347,9 +604,9 @@ internal sealed class OverlayWindow : Window
         else if (e.Key == Key.Delete && surface.Selected is Guid id) { surface.Document.Remove(id); surface.Selected=null; Refresh(); e.Handled=true; }
         else if (e.Key == Key.F2 && surface.Selected is Guid selected)
         { var mark=surface.Document.Items.FirstOrDefault(m=>m.Id==selected); if(mark?.Tool==Tool.Text)BeginText(mark.Points[0],mark); e.Handled=true; }
-        else if(Keyboard.Modifiers==ModifierKeys.None&&Keyboard.FocusedElement is not ComboBox)
+        else if(Keyboard.Modifiers==ModifierKeys.None&&!widthPicker.IsKeyboardFocusWithin)
         {
-            Tool? next=e.Key switch{Key.V=>Tool.Select,Key.A=>Tool.Arrow,Key.P=>Tool.Pen,Key.L=>Tool.Line,Key.R=>Tool.Rectangle,Key.H=>Tool.Highlight,Key.T=>Tool.Text,_=>null};
+            Tool? next=e.Key switch{Key.V=>Tool.Select,Key.A=>Tool.Arrow,Key.P=>Tool.Pen,Key.L=>Tool.Line,Key.R=>Tool.Rectangle,Key.H=>Tool.Highlight,Key.T=>Tool.Text,Key.E=>Tool.Eraser,_=>null};
             if(next.HasValue){SetTool(next.Value);e.Handled=true;}
         }
     }
@@ -369,6 +626,24 @@ internal sealed class OverlayWindow : Window
         }
         catch(Exception ex) { MessageBox.Show(this,"Could not copy the image. Try saving it instead.\n"+ex.Message,"ScreenShot"); }
         finally { exporting=false; }
+    }
+    private void OpenPdf()
+    {
+        if (exporting || !surface.HasSelection || !surface.Area.IsUsable) return;
+        CommitText();
+        exporting = true;
+        try
+        {
+            var image = MarkRenderer.Export(frame.Bitmap, surface.Area, surface.Document.Items);
+            PdfLauncher.Open(image);
+            OpenedExternalViewer = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not open the screenshot in your default PDF app.\n" + ex.Message, "ScreenShot");
+        }
+        finally { exporting = false; }
     }
     private void Save()
     {
